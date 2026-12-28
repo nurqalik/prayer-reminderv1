@@ -1,4 +1,3 @@
-import { Icon } from "@/components/ui/icon";
 import { Text } from "@/components/ui/text";
 import { View } from "@/components/ui/view";
 import { ScrollView } from "@/components/ui/scroll-view";
@@ -12,18 +11,22 @@ import {
   Moon,
   MapPin,
   Check,
+  Utensils,
+  Clock,
 } from "lucide-react-native";
 import { DateTime } from "luxon";
 import * as Notifications from "expo-notifications";
 import * as Location from "expo-location";
 import * as Haptics from "expo-haptics";
 import { useEffect, useState, useMemo, useCallback, useRef } from "react";
+import { useFocusEffect } from "expo-router";
 import { Spinner } from "@/components/ui/spinner";
 import { useToast } from "@/components/ui/toast";
 import {
   TouchableOpacity,
   AppState,
   StyleSheet,
+  Switch,
   View as RNView,
 } from "react-native";
 import { Card, CardContent } from "@/components/ui/card";
@@ -35,15 +38,20 @@ import {
   StoredState,
   PrayerName,
   PRAYER_KEYS,
+  ExtraNotifPrefs,
   loadState,
   saveState,
   updatePrayerWidgets,
+  getExtraNotifPrefs,
+  setExtraNotifPrefs,
 } from "@/utils/prayer-storage";
 import {
   refreshAndReschedule,
   localDateISO,
   ensureScheduledPrayers,
   parseHHmm,
+  computeSahurTime,
+  syncExtraNotifications,
 } from "@/utils/prayer-api";
 import {
   ensureBackgroundTaskRegistered,
@@ -127,7 +135,10 @@ const PrayerItem = ({
       activeOpacity={0.65}
       style={[
         styles.prayerRow,
-        !isLast && { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: border },
+        !isLast && {
+          borderBottomWidth: StyleSheet.hairlineWidth,
+          borderBottomColor: border,
+        },
         isNext && { backgroundColor: accent + "0E" },
       ]}
     >
@@ -145,7 +156,9 @@ const PrayerItem = ({
         />
       </RNView>
 
-      <RNView style={{ flex: 1, flexDirection: "row", alignItems: "center", gap: 8 }}>
+      <RNView
+        style={{ flex: 1, flexDirection: "row", alignItems: "center", gap: 8 }}
+      >
         <Text
           style={{
             fontWeight: isNext ? "700" : "500",
@@ -204,6 +217,10 @@ export default function HomeScreen() {
   const secondary = useColor("secondary");
 
   const [state, setState] = useState<StoredState | null>(null);
+  const [extraPrefs, setExtraPrefs] = useState<ExtraNotifPrefs>({
+    sahur: false,
+    imsak: false,
+  });
   const [loading, setLoading] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [now, setNow] = useState(DateTime.now());
@@ -212,16 +229,24 @@ export default function HomeScreen() {
 
   // Serialize state mutations and day-rollover refreshes to avoid race conditions
   const toggleQueueRef = useRef<Promise<void>>(Promise.resolve());
+  const extraToggleQueueRef = useRef<Promise<void>>(Promise.resolve());
+  const extraPrefsRef = useRef<ExtraNotifPrefs>({ sahur: false, imsak: false });
   const daySyncingRef = useRef<boolean>(false);
+  const initializedRef = useRef<boolean>(false);
 
   const syncForCurrentDay = useCallback(async (forcePull = false) => {
     if (daySyncingRef.current) return;
     daySyncingRef.current = true;
     try {
-      const stored = await loadState();
+      const [stored, prefs] = await Promise.all([
+        loadState(),
+        getExtraNotifPrefs(),
+      ]);
+      extraPrefsRef.current = prefs;
+      setExtraPrefs(prefs);
       const today = localDateISO();
 
-      if (!forcePull && stored && stored.dateISO === today) {
+      if (!forcePull && stored && stored.dateISO === today && stored.source) {
         setState(stored);
         await ensureScheduledPrayers(stored);
       } else {
@@ -273,11 +298,22 @@ export default function HomeScreen() {
         await ensureNotifChannel();
         await ensureBackgroundTaskRegistered();
         await syncForCurrentDay(false);
+        initializedRef.current = true;
       } catch (e: any) {
         setErr(e?.message ?? "Initialization failed");
       }
     })();
   }, [syncForCurrentDay]);
+
+  // Re-sync state when returning to Home (e.g. after changing calculation method in Settings)
+  useFocusEffect(
+    useCallback(() => {
+      if (!initializedRef.current) return;
+      syncForCurrentDay(false).catch((e) =>
+        console.warn("Focus sync error:", e),
+      );
+    }, [syncForCurrentDay]),
+  );
 
   // Auto-pull newest prayer times when calendar date rolls over while app stays open
   const todayISO = now.toFormat("yyyy-LL-dd");
@@ -349,6 +385,53 @@ export default function HomeScreen() {
       .catch((e) => console.warn("Failed to toggle completion:", e));
   }, []);
 
+  const toggleExtraNotif = useCallback(
+    (kind: keyof ExtraNotifPrefs, enabled: boolean) => {
+      Haptics.selectionAsync().catch(() => {});
+      const prevPrefs = extraPrefsRef.current;
+      const nextPrefs: ExtraNotifPrefs = {
+        ...prevPrefs,
+        [kind]: enabled,
+      };
+      extraPrefsRef.current = nextPrefs;
+      setExtraPrefs(nextPrefs);
+
+      extraToggleQueueRef.current = extraToggleQueueRef.current
+        .then(async () => {
+          await setExtraNotifPrefs(nextPrefs);
+          const latestState = state ?? (await loadState());
+          if (latestState) {
+            await syncExtraNotifications(latestState, nextPrefs);
+          }
+
+          const label = kind === "sahur" ? "Sahur" : "Imsak";
+          const timeLabel =
+            kind === "sahur" && latestState?.imsak
+              ? computeSahurTime(latestState.imsak)
+              : latestState?.imsak;
+
+          toast({
+            title: enabled ? `${label} Reminder On` : `${label} Reminder Off`,
+            description:
+              enabled && timeLabel
+                ? `Scheduled daily at ${timeLabel}.`
+                : `${label} notification disabled.`,
+            variant: enabled ? "success" : "info",
+          });
+        })
+        .catch((e: any) => {
+          extraPrefsRef.current = prevPrefs;
+          setExtraPrefs(prevPrefs);
+          toast({
+            title: "Notification Error",
+            description: e?.message ?? "Failed to update reminder.",
+            variant: "error",
+          });
+        });
+    },
+    [state, toast],
+  );
+
   const nextPrayer = useMemo(() => {
     if (!state) return null;
     return getNextPrayer(state.timings);
@@ -369,11 +452,22 @@ export default function HomeScreen() {
     return PRAYER_KEYS.filter((k) => !!state.completed?.[k]).length;
   }, [state?.completed]);
 
-  const methodLabel = useMemo(() => {
+  const sahurTime = useMemo(() => {
+    if (!state?.imsak) return null;
+    return computeSahurTime(state.imsak);
+  }, [state?.imsak]);
+
+  const footerLabel = useMemo(() => {
     if (!state) return "";
+    if (state.source === "equran") {
+      return `${state.regionLabel || state.tz} · equran.id`;
+    }
     const found = CALCULATION_METHODS.find((m) => m.id === state.method);
-    return found ? found.name : `Method ${state.method}`;
-  }, [state?.method]);
+    const city =
+      state.regionLabel || state.tz.split("/")[1]?.replace("_", " ") || state.tz;
+    const methodText = found ? found.name : `Method ${state.method}`;
+    return `${city} · ${methodText}`;
+  }, [state]);
 
   return (
     <View style={{ flex: 1, backgroundColor: background }}>
@@ -542,7 +636,7 @@ export default function HomeScreen() {
               </CardContent>
             </Card>
 
-            {/* Prayer Schedule */}
+            {/* Primary 5-Prayer Schedule */}
             <RNView>
               <Text
                 style={{
@@ -554,7 +648,7 @@ export default function HomeScreen() {
                   marginLeft: 4,
                 }}
               >
-                TODAY'S SCHEDULE
+                {"TODAY'S SCHEDULE"}
               </Text>
               <Card style={{ padding: 0, overflow: "hidden" }}>
                 {PRAYER_KEYS.map((k, idx) => (
@@ -571,7 +665,120 @@ export default function HomeScreen() {
               </Card>
             </RNView>
 
-            {/* Location & Method Footer */}
+            {/* Separate Pre-Dawn Reminders (Sahur & Imsak — excluded from primary schedule & widgets) */}
+            {state.imsak && sahurTime && (
+              <RNView>
+                <Text
+                  style={{
+                    fontSize: 12,
+                    fontWeight: "700",
+                    letterSpacing: 0.8,
+                    color: muted,
+                    marginBottom: 10,
+                    marginLeft: 4,
+                  }}
+                >
+                  SAHUR & IMSAK
+                </Text>
+                <Card style={{ padding: 0, overflow: "hidden" }}>
+                  {/* Sahur Row (1h before Imsak) */}
+                  <RNView
+                    style={[
+                      styles.extraRow,
+                      {
+                        borderBottomWidth: StyleSheet.hairlineWidth,
+                        borderBottomColor: border,
+                      },
+                    ]}
+                  >
+                    <RNView
+                      style={[
+                        styles.prayerIconWrap,
+                        { backgroundColor: secondary },
+                      ]}
+                    >
+                      <Utensils size={16} color={extraPrefs.sahur ? accent : muted} />
+                    </RNView>
+                    <RNView style={{ flex: 1 }}>
+                      <Text
+                        style={{
+                          fontWeight: "600",
+                          fontSize: 15,
+                          color: primary,
+                        }}
+                      >
+                        Sahur
+                      </Text>
+                      <Text style={{ fontSize: 12, color: muted, marginTop: 1 }}>
+                        1 hour before Imsak
+                      </Text>
+                    </RNView>
+                    <Text
+                      style={{
+                        fontWeight: "600",
+                        fontSize: 15,
+                        color: extraPrefs.sahur ? accent : muted,
+                        marginRight: 12,
+                        fontVariant: ["tabular-nums"],
+                      }}
+                    >
+                      {sahurTime}
+                    </Text>
+                    <Switch
+                      value={extraPrefs.sahur}
+                      onValueChange={(val) => toggleExtraNotif("sahur", val)}
+                      trackColor={{ false: secondary, true: accent + "88" }}
+                      thumbColor={extraPrefs.sahur ? accent : "#a1a1aa"}
+                    />
+                  </RNView>
+
+                  {/* Imsak Row */}
+                  <RNView style={styles.extraRow}>
+                    <RNView
+                      style={[
+                        styles.prayerIconWrap,
+                        { backgroundColor: secondary },
+                      ]}
+                    >
+                      <Clock size={16} color={extraPrefs.imsak ? accent : muted} />
+                    </RNView>
+                    <RNView style={{ flex: 1 }}>
+                      <Text
+                        style={{
+                          fontWeight: "600",
+                          fontSize: 15,
+                          color: primary,
+                        }}
+                      >
+                        Imsak
+                      </Text>
+                      <Text style={{ fontSize: 12, color: muted, marginTop: 1 }}>
+                        Pre-dawn reminder
+                      </Text>
+                    </RNView>
+                    <Text
+                      style={{
+                        fontWeight: "600",
+                        fontSize: 15,
+                        color: extraPrefs.imsak ? accent : muted,
+                        marginRight: 12,
+                        fontVariant: ["tabular-nums"],
+                      }}
+                    >
+                      {state.imsak}
+                    </Text>
+                    <Switch
+                      value={extraPrefs.imsak}
+                      onValueChange={(val) => toggleExtraNotif("imsak", val)}
+                      trackColor={{ false: secondary, true: accent + "88" }}
+                      thumbColor={extraPrefs.imsak ? accent : "#a1a1aa"}
+                    />
+                  </RNView>
+                </Card>
+              </RNView>
+            )}
+
+            {/* Location & Source Footer */}
             <RNView style={styles.metaFooter}>
               <MapPin size={12} color={muted} />
               <Text
@@ -579,8 +786,7 @@ export default function HomeScreen() {
                 style={{ fontSize: 12, color: muted }}
                 numberOfLines={1}
               >
-                {state.tz.split("/")[1]?.replace("_", " ") || state.tz} ·{" "}
-                {methodLabel}
+                {footerLabel}
               </Text>
             </RNView>
           </RNView>
@@ -649,6 +855,12 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     paddingVertical: 15,
+    paddingHorizontal: 16,
+  },
+  extraRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    paddingVertical: 13,
     paddingHorizontal: 16,
   },
   prayerIconWrap: {

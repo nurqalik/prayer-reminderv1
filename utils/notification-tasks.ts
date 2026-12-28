@@ -36,7 +36,7 @@ TaskManager.defineTask(TASK_NAME, async () => {
     const stored = await loadState();
     const today = localDateISO();
 
-    if (!stored || stored.dateISO !== today) {
+    if (!stored || stored.dateISO !== today || !stored.source) {
       const updated = await refreshAndReschedule(
         undefined,
         stored?.school ?? 0,

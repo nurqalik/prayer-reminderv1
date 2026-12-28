@@ -1,41 +1,22 @@
-import { Tabs } from "expo-router";
 import { useColor } from "@/hooks/useColor";
 import { Home, Compass, MessageCircle, Settings } from "lucide-react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { SwipeTabs } from "@/components/navigation/swipe-tabs";
 
 export default function TabsLayout() {
   const accent = useColor("blue");
   const muted = useColor("textMuted");
   const background = useColor("background");
   const border = useColor("border");
-  const insets = useSafeAreaInsets();
 
   return (
-    <Tabs
-      screenOptions={{
-        headerShown: false,
-        tabBarShowLabel: true,
-        tabBarHideOnKeyboard: true,
-        tabBarLabelStyle: {
-          fontSize: 11,
-          fontWeight: "600",
-          marginTop: 2,
-        },
-        tabBarStyle: {
-          backgroundColor: background,
-          borderTopColor: border,
-          borderTopWidth: 1,
-          elevation: 0,
-          shadowOpacity: 0,
-          height: 58 + insets.bottom,
-          paddingTop: 6,
-          paddingBottom: Math.max(insets.bottom, 8),
-        },
-        tabBarActiveTintColor: accent,
-        tabBarInactiveTintColor: muted,
-      }}
+    <SwipeTabs
+      tabBarActiveTintColor={accent}
+      tabBarInactiveTintColor={muted}
+      tabBarBackgroundColor={background}
+      tabBarBorderColor={border}
+      tabBarHideOnKeyboard
     >
-      <Tabs.Screen
+      <SwipeTabs.Screen
         name="(home)"
         options={{
           title: "Home",
@@ -45,7 +26,7 @@ export default function TabsLayout() {
         }}
       />
 
-      <Tabs.Screen
+      <SwipeTabs.Screen
         name="qibla"
         options={{
           title: "Qibla",
@@ -55,7 +36,7 @@ export default function TabsLayout() {
         }}
       />
 
-      <Tabs.Screen
+      <SwipeTabs.Screen
         name="chat"
         options={{
           title: "Chat",
@@ -65,7 +46,7 @@ export default function TabsLayout() {
         }}
       />
 
-      <Tabs.Screen
+      <SwipeTabs.Screen
         name="settings"
         options={{
           title: "Settings",
@@ -74,6 +55,6 @@ export default function TabsLayout() {
           ),
         }}
       />
-    </Tabs>
+    </SwipeTabs>
   );
 }
