@@ -1,5 +1,4 @@
-import { Card, CardContent } from "@/components/ui/card";
-import { Icon } from "@/components/ui/icon";
+import { Card } from "@/components/ui/card";
 import { ModeToggle } from "@/components/ui/mode-toggle";
 import { ScrollView } from "@/components/ui/scroll-view";
 import { Text } from "@/components/ui/text";
@@ -7,48 +6,48 @@ import { View } from "@/components/ui/view";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { useColor } from "@/hooks/useColor";
-import { useModeToggle } from "@/hooks/useModeToggle";
-import { HelloWidget } from "@/widget/HelloWidget";
 import {
-  Code,
-  Eye,
-  Palette,
   Settings,
   ChevronRight,
   RefreshCcw,
   Check,
   Key,
-  Info,
   LogOut,
-  User,
   ShieldCheck,
 } from "lucide-react-native";
-import { WidgetPreview } from "react-native-android-widget";
 import { useEffect, useState } from "react";
-import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as SecureStore from "expo-secure-store";
 import { CALCULATION_METHODS } from "@/constants/methods";
-import { Modal, TouchableOpacity, Pressable, Linking } from "react-native";
+import {
+  Modal,
+  TouchableOpacity,
+  StyleSheet,
+  View as RNView,
+} from "react-native";
 import { Spinner } from "@/components/ui/spinner";
-import { Storage } from "expo-sqlite/kv-store";
 import { useToast } from "@/components/ui/toast";
-import { trpc } from "@/utils/trpc";
 import { useAuth } from "@/hooks/useAuth";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 // Utilities
-import { loadState, PRAYER_STORAGE_KEY } from "@/utils/prayer-storage";
+import {
+  loadState,
+  getMethodOverride,
+  setMethodOverride,
+} from "@/utils/prayer-storage";
 import { refreshAndReschedule } from "@/utils/prayer-api";
 
-const API_KEY_STORAGE = "gemini_api_key";
-
 export default function SettingsScreen() {
+  const insets = useSafeAreaInsets();
   const { userId, logout, isGuest, isLoggingOut } = useAuth();
   const card = useColor("card");
   const border = useColor("border");
   const primary = useColor("text");
   const muted = useColor("textMuted");
   const accent = useColor("blue");
-  const { toggleMode, isDark } = useModeToggle();
+  const green = useColor("green");
+  const red = useColor("red");
+  const background = useColor("background");
 
   const { toast } = useToast();
 
@@ -59,25 +58,28 @@ export default function SettingsScreen() {
   const [tempKey, setTempKey] = useState("");
   const [isEditingKey, setIsEditingKey] = useState(false);
 
-  // Namespace the storage key
   const namespacedKey = userId ? `${userId}_gemini_api_key` : null;
 
   useEffect(() => {
     (async () => {
+      const [state, methodOverride, storedKey] = await Promise.all([
+        loadState(),
+        getMethodOverride(),
+        namespacedKey ? SecureStore.getItemAsync(namespacedKey) : Promise.resolve(null),
+      ]);
+
+      if (methodOverride !== undefined) {
+        setCurrentMethod(methodOverride);
+      } else if (state) {
+        setCurrentMethod(state.method);
+      }
+
       if (!namespacedKey) {
         setApiKey("");
         setIsEditingKey(true);
         return;
       }
 
-      const [state, storedKey] = await Promise.all([
-        loadState(),
-        SecureStore.getItemAsync(namespacedKey),
-      ]);
-
-      if (state) {
-        setCurrentMethod(state.method);
-      }
       if (storedKey) {
         setApiKey(storedKey);
         setIsEditingKey(false);
@@ -92,60 +94,70 @@ export default function SettingsScreen() {
     try {
       setLoading(true);
       setModalVisible(false);
-      await AsyncStorage.setItem("@method_override", methodId.toString());
-      const newState = await refreshAndReschedule(methodId, 0, () => {
-        toast({
-          title: "Method Not Listed",
-          description:
-            "Your location doesn't have a specific method. Using default (Kemenag Indonesia).",
-          variant: "warning",
-        });
-      });
-      Storage.setItemSync(PRAYER_STORAGE_KEY, JSON.stringify(newState));
+      await setMethodOverride(methodId);
+      const existing = await loadState();
+      const newState = await refreshAndReschedule(
+        methodId,
+        existing?.school ?? 0,
+        () => {
+          toast({
+            title: "Method Not Listed",
+            description:
+              "Your location doesn't have a specific method. Using default (Kemenag Indonesia).",
+            variant: "warning",
+          });
+        },
+        existing ? { lat: existing.lat, lng: existing.lng } : undefined,
+      );
       setCurrentMethod(newState.method);
-      setLoading(false);
       toast({
         title: "Method Updated",
-        description: "Prayer times have been recalculated.",
+        description: "Prayer times recalculated and saved for future days.",
         variant: "success",
       });
     } catch (e: any) {
-      setLoading(false);
       toast({
         title: "Error",
         description: e?.message ?? "Failed to update method.",
         variant: "error",
       });
+    } finally {
+      setLoading(false);
     }
   };
 
   const handleReset = async () => {
     try {
       setLoading(true);
-      await AsyncStorage.removeItem("@method_override");
-      const newState = await refreshAndReschedule(undefined, 0, () => {
-        toast({
-          title: "Method Not Listed",
-          description:
-            "Your location doesn't have a specific method. Using default (Kemenag Indonesia).",
-          variant: "warning",
-        });
-      });
-      Storage.setItemSync(PRAYER_STORAGE_KEY, JSON.stringify(newState));
+      await setMethodOverride(null);
+      const existing = await loadState();
+      const newState = await refreshAndReschedule(
+        undefined,
+        existing?.school ?? 0,
+        () => {
+          toast({
+            title: "Method Not Listed",
+            description:
+              "Your location doesn't have a specific method. Using default (Kemenag Indonesia).",
+            variant: "warning",
+          });
+        },
+        existing ? { lat: existing.lat, lng: existing.lng } : undefined,
+      );
       setCurrentMethod(newState.method);
-      setLoading(false);
       toast({
         title: "Reset Complete",
-        description: "Method reset to default based on location.",
+        description: "Method reset to automatic location detection.",
         variant: "success",
       });
     } catch (e: any) {
-      setLoading(false);
       toast({
         title: "Error",
         description: e?.message ?? "Failed to reset method.",
         variant: "error",
       });
+    } finally {
+      setLoading(false);
     }
   };
 
@@ -153,26 +165,23 @@ export default function SettingsScreen() {
     if (!tempKey.trim() || !userId || !namespacedKey) return;
     try {
       setLoading(true);
-
-      // Store only locally for maximum privacy
       await SecureStore.setItemAsync(namespacedKey, tempKey.trim());
-
       setApiKey(tempKey.trim());
       setTempKey("");
       setIsEditingKey(false);
-      setLoading(false);
       toast({
         title: "API Key Saved",
         description: "Your key is stored locally on your device.",
         variant: "success",
       });
-    } catch (e: any) {
-      setLoading(false);
+    } catch {
       toast({
         title: "Error",
         description: "Failed to securely save API key.",
         variant: "error",
       });
+    } finally {
+      setLoading(false);
     }
   };
 
@@ -181,7 +190,6 @@ export default function SettingsScreen() {
     const wasGuest = isGuest;
     await logout();
 
-    // Clear local UI state
     setApiKey("");
     setIsEditingKey(true);
 
@@ -199,353 +207,265 @@ export default function SettingsScreen() {
   );
 
   return (
-    <View style={{ flex: 1 }}>
+    <View style={{ flex: 1, backgroundColor: background }}>
       <ScrollView
         style={{ flex: 1 }}
         contentContainerStyle={{
           flexGrow: 1,
-          gap: 18,
-          paddingTop: 96,
+          gap: 20,
+          paddingTop: insets.top + 16,
           paddingHorizontal: 20,
-          paddingBottom: 40,
+          paddingBottom: 36,
         }}
       >
-        <View style={{ alignItems: "center", marginBottom: 12 }}>
+        {/* Header with compact theme switcher */}
+        <RNView style={styles.header}>
+          <Text style={[styles.pageTitle, { color: primary }]}>Settings</Text>
           <ModeToggle />
-        </View>
+        </RNView>
 
-        <Text
-          variant="subtitle"
-          style={{
-            marginBottom: 8,
-            fontWeight: "700",
-            opacity: 0.6,
-          }}
-        >
-          Method Available
-        </Text>
-
-        <Card style={{ padding: 0 }}>
-          <TouchableOpacity
-            onPress={() => setModalVisible(true)}
-            style={{
-              flexDirection: "row",
-              alignItems: "center",
-              padding: 16,
-              borderBottomWidth: 0.5,
-              borderBottomColor: border,
-            }}
-          >
-            <View
-              style={{
-                width: 36,
-                height: 36,
-                borderRadius: 18,
-                backgroundColor: accent + "15",
-                justifyContent: "center",
-                alignItems: "center",
-                marginRight: 16,
-              }}
+        <RNView>
+          <Text style={[styles.sectionLabel, { color: muted }]}>
+            PRAYER CALCULATION
+          </Text>
+          <Card style={{ padding: 0, overflow: "hidden" }}>
+            <TouchableOpacity
+              onPress={() => setModalVisible(true)}
+              activeOpacity={0.7}
+              style={[
+                styles.row,
+                { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: border },
+              ]}
             >
-              <Settings size={20} color={accent} />
-            </View>
-            <View style={{ flex: 1 }}>
-              <Text style={{ fontWeight: "600", fontSize: 16 }}>
-                Calculation Method
-              </Text>
-              <Text variant="caption" style={{ color: muted, marginTop: 2 }}>
-                {currentMethodItem?.flag + " " + currentMethodItem?.name}
-              </Text>
-            </View>
-            <ChevronRight size={20} color={muted} />
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            onPress={handleReset}
-            disabled={loading}
-            style={{
-              flexDirection: "row",
-              alignItems: "center",
-              padding: 16,
-            }}
-          >
-            <View
-              style={{
-                width: 36,
-                height: 36,
-                borderRadius: 18,
-                backgroundColor: "#f43f5e15",
-                justifyContent: "center",
-                alignItems: "center",
-                marginRight: 16,
-              }}
-            >
-              <RefreshCcw size={20} color="#f43f5e" />
-            </View>
-            <View style={{ flex: 1 }}>
-              <Text
-                style={{ fontWeight: "600", fontSize: 16, color: "#f43f5e" }}
+              <RNView
+                style={[styles.iconBox, { backgroundColor: accent + "18" }]}
               >
-                Reset to Default
-              </Text>
-              <Text variant="caption" style={{ color: muted, marginTop: 2 }}>
-                Use location-based method
-              </Text>
-            </View>
-          </TouchableOpacity>
-        </Card>
+                <Settings size={18} color={accent} />
+              </RNView>
+              <RNView style={{ flex: 1 }}>
+                <Text style={{ fontWeight: "600", fontSize: 15, color: primary }}>
+                  Calculation Method
+                </Text>
+                <Text
+                  variant="caption"
+                  style={{ color: muted, fontSize: 13, marginTop: 2 }}
+                  numberOfLines={1}
+                >
+                  {currentMethodItem
+                    ? `${currentMethodItem.flag} ${currentMethodItem.name}`
+                    : `Method ${currentMethod}`}
+                </Text>
+              </RNView>
+              <ChevronRight size={18} color={muted} />
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              onPress={handleReset}
+              disabled={loading}
+              activeOpacity={0.7}
+              style={styles.row}
+            >
+              <RNView
+                style={[styles.iconBox, { backgroundColor: red + "18" }]}
+              >
+                <RefreshCcw size={18} color={red} />
+              </RNView>
+              <RNView style={{ flex: 1 }}>
+                <Text style={{ fontWeight: "600", fontSize: 15, color: red }}>
+                  Reset to Default
+                </Text>
+                <Text
+                  variant="caption"
+                  style={{ color: muted, fontSize: 13, marginTop: 2 }}
+                >
+                  Detect method automatically from location
+                </Text>
+              </RNView>
+            </TouchableOpacity>
+          </Card>
+        </RNView>
 
         {!isGuest && (
-          <Text
-            variant="subtitle"
-            style={{
-              marginTop: 8,
-              marginBottom: 8,
-              fontWeight: "700",
-              opacity: 0.6,
-            }}
-          >
-            AI Chatbot
-          </Text>
+          <RNView>
+            <Text style={[styles.sectionLabel, { color: muted }]}>
+              ASSISTANT
+            </Text>
+            <Card style={{ padding: 0, overflow: "hidden" }}>
+              {!isEditingKey ? (
+                <TouchableOpacity
+                  onPress={() => setIsEditingKey(true)}
+                  activeOpacity={0.7}
+                  style={styles.row}
+                >
+                  <RNView
+                    style={[styles.iconBox, { backgroundColor: accent + "18" }]}
+                  >
+                    <Key size={18} color={accent} />
+                  </RNView>
+                  <RNView style={{ flex: 1 }}>
+                    <Text style={{ fontWeight: "600", fontSize: 15, color: primary }}>
+                      Model API Key
+                    </Text>
+                    <Text
+                      variant="caption"
+                      style={{
+                        color: apiKey ? green : muted,
+                        fontSize: 13,
+                        marginTop: 2,
+                      }}
+                    >
+                      {apiKey ? "Stored locally on device" : "Tap to configure"}
+                    </Text>
+                  </RNView>
+                  <ChevronRight size={18} color={muted} />
+                </TouchableOpacity>
+              ) : (
+                <RNView style={{ padding: 16, gap: 12 }}>
+                  <RNView
+                    style={{
+                      flexDirection: "row",
+                      alignItems: "center",
+                      gap: 12,
+                    }}
+                  >
+                    <RNView
+                      style={[
+                        styles.iconBox,
+                        { backgroundColor: accent + "18", marginRight: 0 },
+                      ]}
+                    >
+                      <Key size={18} color={accent} />
+                    </RNView>
+                    <Text style={{ fontWeight: "600", fontSize: 15, color: primary }}>
+                      Model API Key
+                    </Text>
+                  </RNView>
+
+                  <Input
+                    value={tempKey}
+                    onChangeText={setTempKey}
+                    placeholder="Paste your Gemini API key..."
+                    secureTextEntry
+                    containerStyle={{ width: "100%" }}
+                  />
+
+                  <RNView
+                    style={{
+                      flexDirection: "row",
+                      alignItems: "center",
+                      gap: 8,
+                    }}
+                  >
+                    <ShieldCheck size={14} color={green} />
+                    <Text style={{ fontSize: 12, color: muted, flex: 1 }}>
+                      Stored privately in device SecureStore.
+                    </Text>
+                  </RNView>
+
+                  <RNView style={{ flexDirection: "row", gap: 8 }}>
+                    <Button
+                      style={{ flex: 1 }}
+                      onPress={saveApiKey}
+                      disabled={!tempKey.trim()}
+                    >
+                      Save Key
+                    </Button>
+                    {apiKey ? (
+                      <Button
+                        variant="outline"
+                        onPress={() => {
+                          setIsEditingKey(false);
+                          setTempKey("");
+                        }}
+                      >
+                        Cancel
+                      </Button>
+                    ) : null}
+                  </RNView>
+                </RNView>
+              )}
+            </Card>
+          </RNView>
         )}
 
-        {!isGuest && (
-          <Card style={{ padding: 0 }}>
-            {!isEditingKey ? (
-              <TouchableOpacity
-                onPress={() => setIsEditingKey(true)}
+        <RNView>
+          <Text style={[styles.sectionLabel, { color: muted }]}>ACCOUNT</Text>
+          {isGuest ? (
+            <Card style={{ padding: 16 }}>
+              <RNView
                 style={{
                   flexDirection: "row",
                   alignItems: "center",
-                  padding: 16,
+                  marginBottom: 14,
                 }}
               >
-                <View
-                  style={{
-                    width: 36,
-                    height: 36,
-                    borderRadius: 18,
-                    backgroundColor: accent + "15",
-                    justifyContent: "center",
-                    alignItems: "center",
-                    marginRight: 16,
-                  }}
+                <RNView
+                  style={[styles.iconBox, { backgroundColor: accent + "18" }]}
                 >
-                  <Key size={20} color={accent} />
-                </View>
-                <View style={{ flex: 1 }}>
-                  <Text style={{ fontWeight: "600", fontSize: 16 }}>
-                    Model API Key
+                  <ShieldCheck size={18} color={accent} />
+                </RNView>
+                <RNView style={{ flex: 1 }}>
+                  <Text style={{ fontWeight: "700", fontSize: 15, color: primary }}>
+                    Upgrade Account
+                  </Text>
+                  <Text variant="caption" style={{ color: muted, fontSize: 13 }}>
+                    Sync your data across devices
+                  </Text>
+                </RNView>
+              </RNView>
+              <Button size="sm" onPress={handleLogout} disabled={isLoggingOut}>
+                {isLoggingOut ? (
+                  <Spinner size="sm" color="#fff" />
+                ) : (
+                  "Link Email or Google"
+                )}
+              </Button>
+            </Card>
+          ) : (
+            <Card style={{ padding: 0, overflow: "hidden" }}>
+              <TouchableOpacity
+                onPress={handleLogout}
+                disabled={isLoggingOut}
+                activeOpacity={0.7}
+                style={styles.row}
+              >
+                <RNView
+                  style={[styles.iconBox, { backgroundColor: red + "18" }]}
+                >
+                  {isLoggingOut ? (
+                    <Spinner size="sm" color={red} />
+                  ) : (
+                    <LogOut size={18} color={red} />
+                  )}
+                </RNView>
+                <RNView style={{ flex: 1 }}>
+                  <Text style={{ fontWeight: "600", fontSize: 15, color: red }}>
+                    {isLoggingOut ? "Logging out..." : "Logout"}
                   </Text>
                   <Text
                     variant="caption"
-                    style={{
-                      color: apiKey ? "#10b981" : muted,
-                      marginTop: 2,
-                    }}
+                    style={{ color: muted, fontSize: 13, marginTop: 2 }}
                   >
-                    {apiKey ? "Securely Saved" : "Click to set your API key"}
+                    End your current session
                   </Text>
-                </View>
-                <ChevronRight size={20} color={muted} />
+                </RNView>
+                {!isLoggingOut && <ChevronRight size={18} color={muted} />}
               </TouchableOpacity>
-            ) : (
-              <View style={{ padding: 16, gap: 12 }}>
-                <View
-                  style={{
-                    flexDirection: "row",
-                    alignItems: "center",
-                    gap: 12,
-                  }}
-                >
-                  <View
-                    style={{
-                      width: 36,
-                      height: 36,
-                      borderRadius: 18,
-                      backgroundColor: accent + "15",
-                      justifyContent: "center",
-                      alignItems: "center",
-                    }}
-                  >
-                    <Key size={20} color={accent} />
-                  </View>
-                  <Text style={{ fontWeight: "600", fontSize: 16 }}>
-                    Model API Key
-                  </Text>
-                </View>
-
-                <Input
-                  value={tempKey}
-                  onChangeText={setTempKey}
-                  placeholder="Paste your API key here..."
-                  secureTextEntry
-                  containerStyle={{ width: "100%" }}
-                />
-
-                <View
-                  style={{
-                    flexDirection: "row",
-                    alignItems: "center",
-                    gap: 8,
-                    opacity: 0.8,
-                  }}
-                >
-                  <ShieldCheck size={14} color="#10b981" />
-                  <Text style={{ fontSize: 11, color: muted, flex: 1 }}>
-                    Your API key is safe and secure inside your phone. No data
-                    is sent to the apps.
-                  </Text>
-                </View>
-
-                <View style={{ flexDirection: "row", gap: 8 }}>
-                  <Button
-                    style={{ flex: 1 }}
-                    onPress={saveApiKey}
-                    disabled={!tempKey.trim()}
-                  >
-                    Save Key
-                  </Button>
-                  {apiKey && (
-                    <Button
-                      variant="outline"
-                      onPress={() => {
-                        setIsEditingKey(false);
-                        setTempKey("");
-                      }}
-                    >
-                      Cancel
-                    </Button>
-                  )}
-                </View>
-              </View>
-            )}
-          </Card>
-        )}
-
-        <Text
-          variant="subtitle"
-          style={{
-            marginTop: 8,
-            marginBottom: 8,
-            fontWeight: "700",
-            opacity: 0.6,
-          }}
-        >
-          Account
-        </Text>
-
-        {isGuest && (
-          <Card
-            style={{
-              padding: 16,
-              borderColor: accent + "30",
-              borderWidth: 1,
-              marginBottom: 12,
-            }}
-          >
-            <View
-              style={{
-                flexDirection: "row",
-                alignItems: "center",
-                marginBottom: 12,
-              }}
-            >
-              <View
-                style={{
-                  width: 36,
-                  height: 36,
-                  borderRadius: 18,
-                  backgroundColor: accent + "15",
-                  justifyContent: "center",
-                  alignItems: "center",
-                  marginRight: 12,
-                }}
-              >
-                <ShieldCheck size={20} color={accent} />
-              </View>
-              <View style={{ flex: 1 }}>
-                <Text style={{ fontWeight: "700", fontSize: 16 }}>
-                  Upgrade Account
-                </Text>
-                <Text variant="caption" style={{ color: muted }}>
-                  Sync your data across devices
-                </Text>
-              </View>
-            </View>
-            <Button size="sm" onPress={handleLogout} disabled={isLoggingOut}>
-              {isLoggingOut ? (
-                <Spinner size="sm" color="#fff" />
-              ) : (
-                "Link Email or Google"
-              )}
-            </Button>
-          </Card>
-        )}
-
-        {!isGuest && (
-          <Card style={{ padding: 0 }}>
-            <TouchableOpacity
-              onPress={handleLogout}
-              disabled={isLoggingOut}
-              style={{
-                flexDirection: "row",
-                alignItems: "center",
-                padding: 16,
-              }}
-            >
-              <View
-                style={{
-                  width: 36,
-                  height: 36,
-                  borderRadius: 18,
-                  backgroundColor: "#f43f5e15",
-                  justifyContent: "center",
-                  alignItems: "center",
-                  marginRight: 16,
-                }}
-              >
-                {isLoggingOut ? (
-                  <Spinner size="sm" color="#f43f5e" />
-                ) : (
-                  <LogOut size={20} color="#f43f5e" />
-                )}
-              </View>
-              <View style={{ flex: 1 }}>
-                <Text
-                  style={{ fontWeight: "600", fontSize: 16, color: "#f43f5e" }}
-                >
-                  {isLoggingOut ? "Logging out..." : "Logout"}
-                </Text>
-                <Text variant="caption" style={{ color: muted, marginTop: 2 }}>
-                  End your current session
-                </Text>
-              </View>
-              {!isLoggingOut && <ChevronRight size={20} color={muted} />}
-            </TouchableOpacity>
-          </Card>
-        )}
+            </Card>
+          )}
+        </RNView>
 
         {loading && (
-          <View style={{ padding: 20, alignItems: "center" }}>
+          <RNView style={{ padding: 12, alignItems: "center" }}>
             <Spinner showLabel label="Updating settings..." />
-          </View>
+          </RNView>
         )}
 
-        {/* Footer */}
-        <View
-          style={{
-            width: "100%",
-            position: "absolute",
-            bottom: 40,
-            alignItems: "center",
-            opacity: 0.3,
-          }}
-        >
-          <Text style={{ fontSize: 12 }}>
-            © {new Date().getFullYear()} Roe • All rights reserved
+        <RNView style={styles.footer}>
+          <Text style={{ fontSize: 12, color: muted, opacity: 0.6 }}>
+            Roe · {new Date().getFullYear()}
           </Text>
-        </View>
+        </RNView>
       </ScrollView>
 
       <Modal
@@ -554,38 +474,44 @@ export default function SettingsScreen() {
         visible={modalVisible}
         onRequestClose={() => setModalVisible(false)}
       >
-        <View
+        <RNView
           style={{
             flex: 1,
             justifyContent: "flex-end",
-            backgroundColor: "rgba(0,0,0,0.5)",
+            backgroundColor: "rgba(0,0,0,0.6)",
           }}
         >
-          <View
+          <RNView
             style={{
               backgroundColor: card,
               borderTopLeftRadius: 24,
               borderTopRightRadius: 24,
-              height: "80%",
+              borderTopWidth: 1,
+              borderColor: border,
+              height: "78%",
               paddingTop: 20,
             }}
           >
-            <View
+            <RNView
               style={{
                 flexDirection: "row",
                 justifyContent: "space-between",
                 alignItems: "center",
-                paddingHorizontal: 24,
-                marginBottom: 20,
+                paddingHorizontal: 20,
+                paddingBottom: 14,
+                borderBottomWidth: StyleSheet.hairlineWidth,
+                borderBottomColor: border,
               }}
             >
-              <Text variant="title" style={{ fontSize: 20, fontWeight: "700" }}>
-                Select Method
+              <Text style={{ fontSize: 18, fontWeight: "700", color: primary }}>
+                Calculation Method
               </Text>
               <TouchableOpacity onPress={() => setModalVisible(false)}>
-                <Text style={{ color: accent, fontWeight: "600" }}>Close</Text>
+                <Text style={{ color: accent, fontWeight: "600", fontSize: 15 }}>
+                  Close
+                </Text>
               </TouchableOpacity>
-            </View>
+            </RNView>
 
             <ScrollView contentContainerStyle={{ paddingBottom: 40 }}>
               {CALCULATION_METHODS.map((m) => (
@@ -595,29 +521,68 @@ export default function SettingsScreen() {
                   style={{
                     flexDirection: "row",
                     alignItems: "center",
-                    paddingVertical: 16,
-                    paddingHorizontal: 24,
-                    borderBottomWidth: 0.5,
+                    paddingVertical: 15,
+                    paddingHorizontal: 20,
+                    borderBottomWidth: StyleSheet.hairlineWidth,
                     borderBottomColor: border,
                   }}
                 >
                   <Text
                     style={{
                       flex: 1,
-                      fontSize: 16,
+                      fontSize: 15,
                       color: currentMethod === m.id ? accent : primary,
                       fontWeight: currentMethod === m.id ? "700" : "400",
                     }}
                   >
-                    {m.flag + " "} {m.name}
+                    {m.flag}  {m.name}
                   </Text>
-                  {currentMethod === m.id && <Check size={20} color={accent} />}
+                  {currentMethod === m.id && <Check size={18} color={accent} />}
                 </TouchableOpacity>
               ))}
             </ScrollView>
-          </View>
-        </View>
+          </RNView>
+        </RNView>
       </Modal>
     </View>
   );
 }
+
+const styles = StyleSheet.create({
+  header: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    marginBottom: 4,
+  },
+  pageTitle: {
+    fontSize: 28,
+    fontWeight: "700",
+    letterSpacing: -0.5,
+  },
+  sectionLabel: {
+    fontSize: 11,
+    fontWeight: "700",
+    letterSpacing: 0.9,
+    marginBottom: 8,
+    marginLeft: 4,
+  },
+  row: {
+    flexDirection: "row",
+    alignItems: "center",
+    padding: 15,
+  },
+  iconBox: {
+    width: 34,
+    height: 34,
+    borderRadius: 10,
+    justifyContent: "center",
+    alignItems: "center",
+    marginRight: 14,
+  },
+  footer: {
+    marginTop: "auto",
+    paddingTop: 16,
+    alignItems: "center",
+  },
+});

@@ -85,15 +85,21 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     try {
       const storedToken = await SecureStore.getItemAsync(AUTH_TOKEN_KEY);
       const storedUserId = await SecureStore.getItemAsync(USER_ID_STORAGE_KEY);
-      const storedUserName = await SecureStore.getItemAsync(USER_NAME_STORAGE_KEY);
-      const hasCompletedAuth = await SecureStore.getItemAsync(AUTH_COMPLETED_KEY);
+      const storedUserName = await SecureStore.getItemAsync(
+        USER_NAME_STORAGE_KEY,
+      );
+      const hasCompletedAuth =
+        await SecureStore.getItemAsync(AUTH_COMPLETED_KEY);
 
       if (storedToken && !isTokenExpired(storedToken)) {
         setToken(storedToken);
         setUserId(storedUserId);
         setUserName(storedUserName);
         setIsGuest(false);
-      } else if (hasCompletedAuth === "true" && storedUserId?.startsWith("guest_")) {
+      } else if (
+        hasCompletedAuth === "true" &&
+        storedUserId?.startsWith("guest_")
+      ) {
         setUserId(storedUserId);
         setIsGuest(true);
       }
@@ -114,7 +120,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       await SecureStore.setItemAsync(USER_ID_STORAGE_KEY, randomId);
       await SecureStore.setItemAsync(AUTH_COMPLETED_KEY, "true");
       await SecureStore.deleteItemAsync(USER_NAME_STORAGE_KEY);
-      
+
       setUserId(randomId);
       setUserName(null);
       setToken(null);
@@ -194,7 +200,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const logout = async () => {
     if (isLoggingOut) return;
-    
+
     try {
       setIsLoggingOut(true);
       const isSignedIn = await GoogleSignin.hasPreviousSignIn();

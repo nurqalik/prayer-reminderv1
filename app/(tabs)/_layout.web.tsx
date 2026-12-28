@@ -2,7 +2,7 @@ import React from "react";
 import { Icon } from "@/components/ui/icon";
 import { useColor } from "@/hooks/useColor";
 import { Tabs } from "expo-router";
-import { Home, MessageCircle, Settings } from "lucide-react-native";
+import { Home, Compass, MessageCircle, Settings } from "lucide-react-native";
 
 export default function WebTabsLayout() {
   const primary = useColor("primary");
@@ -20,6 +20,16 @@ export default function WebTabsLayout() {
           title: "Home",
           tabBarIcon: ({ color }) => (
             <Icon name={Home} size={24} color={color} />
+          ),
+        }}
+      />
+
+      <Tabs.Screen
+        name="qibla"
+        options={{
+          title: "Qibla",
+          tabBarIcon: ({ color }) => (
+            <Icon name={Compass} size={24} color={color} />
           ),
         }}
       />

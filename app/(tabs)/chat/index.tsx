@@ -4,16 +4,15 @@ import {
   useRef,
   useCallback,
   useMemo,
-  useLayoutEffect,
 } from "react";
 import {
   FlatList,
-  Platform,
   StyleSheet,
   TouchableOpacity,
   Animated,
   Image,
   Modal,
+  View as RNView,
 } from "react-native";
 import { View } from "@/components/ui/view";
 import { Text } from "@/components/ui/text";
@@ -22,28 +21,20 @@ import { Button } from "@/components/ui/button";
 import { useColor } from "@/hooks/useColor";
 import {
   Send,
-  User,
-  Bot,
   Trash2,
-  Key,
-  Info,
-  Paperclip,
   X,
   FileText,
   Image as ImageIcon,
   Camera,
-  Rocket,
   RefreshCw,
+  MessageSquare,
 } from "lucide-react-native";
 import { Spinner } from "@/components/ui/spinner";
-import { Card, CardContent } from "@/components/ui/card";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Markdown from "react-native-markdown-display";
 import { useKeyboardHeight } from "@/hooks/useKeyboardHeight";
 import * as ImagePicker from "expo-image-picker";
-import * as DocumentPicker from "expo-document-picker";
-import * as FileSystem from "expo-file-system/legacy";
-import { useRouter, Stack, useFocusEffect } from "expo-router";
+import { useRouter, useFocusEffect } from "expo-router";
 import { trpc } from "@/utils/trpc";
 import { useAuth } from "@/hooks/useAuth";
 import { useDocumentUploader, useUploadThing } from "@/utils/uploadthing";
@@ -415,27 +406,24 @@ export default function ChatScreen() {
         style={[
           styles.messageContainer,
           isUser ? styles.userMessage : styles.botMessage,
-          { backgroundColor: isUser ? accent : muted },
+          {
+            backgroundColor: isUser ? accent : card,
+            borderWidth: isUser ? 0 : 1,
+            borderColor: border,
+          },
         ]}
       >
-        <View style={styles.messageHeader}>
-          {isUser ? (
-            <User size={12} color="#fff" />
-          ) : (
-            <Bot size={12} color={text} />
-          )}
-          <Text
-            style={{
-              fontSize: 10,
-              marginLeft: 4,
-              color: isUser ? "#fff" : text,
-              fontWeight: "600",
-              opacity: 0.8,
-            }}
-          >
-            {isUser ? "You" : "Roe Bot"}
-          </Text>
-        </View>
+        <Text
+          style={{
+            fontSize: 10,
+            marginBottom: 4,
+            color: isUser ? "rgba(255,255,255,0.75)" : muted,
+            fontWeight: "600",
+            letterSpacing: 0.4,
+          }}
+        >
+          {isUser ? "YOU" : "ROE"}
+        </Text>
 
         {messageFiles.map((file) => (
           <View
@@ -468,7 +456,7 @@ export default function ChatScreen() {
         ))}
 
         {isUser ? (
-          <Text style={{ color: "#fff", fontSize: 15, lineHeight: 20 }}>
+          <Text style={{ color: "#fff", fontSize: 15, lineHeight: 21 }}>
             {item.content}
           </Text>
         ) : (
@@ -498,47 +486,49 @@ export default function ChatScreen() {
           padding: 24,
         }}
       >
-        <View style={{ alignItems: "center", marginBottom: 32 }}>
+        <View style={{ alignItems: "center", marginBottom: 28 }}>
           <View
             style={{
-              width: 80,
-              height: 80,
-              borderRadius: 40,
-              backgroundColor: accent + "15",
+              width: 64,
+              height: 64,
+              borderRadius: 20,
+              backgroundColor: card,
+              borderWidth: 1,
+              borderColor: border,
               justifyContent: "center",
               alignItems: "center",
-              marginBottom: 24,
+              marginBottom: 20,
             }}
           >
-            <Bot size={40} color={accent} />
+            <MessageSquare size={28} color={accent} />
           </View>
           <Text
             style={{
-              fontSize: 24,
+              fontSize: 22,
               fontWeight: "700",
               textAlign: "center",
-              marginBottom: 12,
+              marginBottom: 10,
               color: text,
             }}
           >
-            Unlock AI Companion
+            Sign in for Roe Chat
           </Text>
           <Text
             style={{
               textAlign: "center",
-              fontSize: 16,
+              fontSize: 15,
               color: text,
-              lineHeight: 24,
+              opacity: 0.7,
+              lineHeight: 22,
               paddingHorizontal: 16,
             }}
           >
-            Sign in or create an account to start your journey with Roe, your
-            personalized Islamic assistant.
+            Sign in or link an account to ask questions and save your conversation history.
           </Text>
         </View>
 
         <Button onPress={() => router.push("/(auth)/login")} variant="outline">
-          <Text style={{ fontWeight: "400", fontSize: 15 }}>
+          <Text style={{ fontWeight: "600", fontSize: 15 }}>
             Sign In to Continue
           </Text>
         </Button>
@@ -548,26 +538,49 @@ export default function ChatScreen() {
 
   return (
     <View style={{ flex: 1, backgroundColor: background }}>
-      <Stack.Screen
-        options={{
-          headerRight: () => (
-            <View style={{ flexDirection: "row", alignItems: "center" }}>
-              <TouchableOpacity
-                onPress={() => utils.chat.getMessages.invalidate()}
-                style={{ padding: 8, marginRight: 8 }}
-              >
-                <RefreshCw size={20} color={text} opacity={0.6} />
-              </TouchableOpacity>
-              <TouchableOpacity
-                onPress={() => deleteMessagesMutation.mutate()}
-                style={{ padding: 8 }}
-              >
-                <Trash2 size={22} color={text} opacity={0.6} />
-              </TouchableOpacity>
-            </View>
-          ),
-        }}
-      />
+      {/* Clean Sleek Header */}
+      <RNView
+        style={[
+          styles.topBar,
+          {
+            paddingTop: insets.top + 10,
+            borderBottomColor: border,
+            backgroundColor: background,
+          },
+        ]}
+      >
+        <RNView>
+          <Text style={{ fontSize: 20, fontWeight: "700", color: text }}>
+            Roe
+          </Text>
+          <Text style={{ fontSize: 12, color: text, opacity: 0.55 }}>
+            Islamic companion
+          </Text>
+        </RNView>
+
+        <RNView style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+          <TouchableOpacity
+            onPress={() => utils.chat.getMessages.invalidate()}
+            activeOpacity={0.7}
+            style={[
+              styles.headerBtn,
+              { backgroundColor: card, borderColor: border },
+            ]}
+          >
+            <RefreshCw size={16} color={text} opacity={0.75} />
+          </TouchableOpacity>
+          <TouchableOpacity
+            onPress={() => deleteMessagesMutation.mutate()}
+            activeOpacity={0.7}
+            style={[
+              styles.headerBtn,
+              { backgroundColor: card, borderColor: border },
+            ]}
+          >
+            <Trash2 size={16} color={text} opacity={0.75} />
+          </TouchableOpacity>
+        </RNView>
+      </RNView>
 
       <Animated.View style={{ flex: 1, paddingBottom }}>
         <FlatList
@@ -576,19 +589,18 @@ export default function ChatScreen() {
           renderItem={renderMessage}
           keyExtractor={(item) => item.id}
           contentContainerStyle={[
-            { padding: 16, paddingTop: 120, paddingBottom: 32, gap: 16 },
+            { padding: 16, paddingTop: 16, paddingBottom: 24, gap: 12 },
             messages.length === 0 && { flexGrow: 1 },
           ]}
           style={{ flex: 1 }}
           onLayout={(e) => {
             const newHeight = e.nativeEvent.layout.height;
             setListLayoutHeight(newHeight);
-            // Auto-scroll when keyboard opens and shrinks layout
             setTimeout(() => {
               flatListRef.current?.scrollToEnd({ animated: true });
             }, 100);
           }}
-          onContentSizeChange={(contentWidth, contentHeight) => {
+          onContentSizeChange={(_contentWidth, contentHeight) => {
             if (contentHeight > listLayoutHeight) {
               setTimeout(() => {
                 flatListRef.current?.scrollToEnd({ animated: true });
@@ -598,9 +610,11 @@ export default function ChatScreen() {
           ListEmptyComponent={
             !isScreenLoading ? (
               <View style={styles.emptyState}>
-                <Bot size={64} color={text} />
-                <Text style={styles.emptyText}>
-                  Assalamu'alaikum!{"\n"}How can I help you today?
+                <Text style={[styles.emptyTitle, { color: text }]}>
+                  Ask anything about prayer, fiqh, or daily guidance.
+                </Text>
+                <Text style={[styles.emptySub, { color: text }]}>
+                  Messages are private to your account.
                 </Text>
               </View>
             ) : null
@@ -755,19 +769,30 @@ export default function ChatScreen() {
 }
 
 const styles = StyleSheet.create({
+  topBar: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingHorizontal: 20,
+    paddingBottom: 12,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  headerBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 10,
+    borderWidth: 1,
+    justifyContent: "center",
+    alignItems: "center",
+  },
   messageContainer: {
     padding: 12,
-    paddingHorizontal: 16,
-    borderRadius: 20,
+    paddingHorizontal: 15,
+    borderRadius: 16,
     maxWidth: "85%",
   },
   userMessage: { alignSelf: "flex-end", borderBottomRightRadius: 4 },
   botMessage: { alignSelf: "flex-start", borderBottomLeftRadius: 4 },
-  messageHeader: {
-    flexDirection: "row",
-    alignItems: "center",
-    marginBottom: 6,
-  },
   filePlaceholder: {
     flexDirection: "row",
     alignItems: "center",
@@ -780,9 +805,21 @@ const styles = StyleSheet.create({
     flex: 1,
     alignItems: "center",
     justifyContent: "center",
-    opacity: 0.3,
+    paddingHorizontal: 32,
   },
-  emptyText: { marginTop: 16, textAlign: "center", fontWeight: "500" },
+  emptyTitle: {
+    textAlign: "center",
+    fontWeight: "600",
+    fontSize: 16,
+    opacity: 0.7,
+    lineHeight: 22,
+  },
+  emptySub: {
+    marginTop: 6,
+    textAlign: "center",
+    fontSize: 13,
+    opacity: 0.45,
+  },
   loadingContainer: {
     paddingHorizontal: 16,
     paddingVertical: 8,

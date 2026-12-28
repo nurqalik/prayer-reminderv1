@@ -1,16 +1,15 @@
 /* eslint-disable react-native/no-inline-styles */
 import React from "react";
-import {
-  FlexWidget,
-  TextWidget,
-} from "react-native-android-widget";
+import { FlexWidget, TextWidget } from "react-native-android-widget";
+import { DateTime } from "luxon";
 
 // Utilities
 import { StoredState, PRAYER_KEYS, PrayerName } from "@/utils/prayer-storage";
 
 export function PrayerWidget({ state }: { state: StoredState }) {
-  const now = new Date();
-  const currentMinutes = now.getHours() * 60 + now.getMinutes();
+  const now = DateTime.now();
+  const todayISO = now.toFormat("yyyy-LL-dd");
+  const currentMinutes = now.hour * 60 + now.minute;
   let nextPrayerName: PrayerName = PRAYER_KEYS[0];
 
   if (state?.timings) {
@@ -26,6 +25,8 @@ export function PrayerWidget({ state }: { state: StoredState }) {
     }
   }
 
+  const isSameDay = !state?.dateISO || state.dateISO === todayISO;
+
   return (
     <FlexWidget
       style={{
@@ -33,8 +34,8 @@ export function PrayerWidget({ state }: { state: StoredState }) {
         width: "match_parent",
         justifyContent: "space-between",
         alignItems: "center",
-        backgroundColor: "#18181b", // Sleek dark zinc background
-        borderRadius: 24,
+        backgroundColor: "#18181b",
+        borderRadius: 22,
         padding: 16,
         flexDirection: "column",
       }}
@@ -51,23 +52,20 @@ export function PrayerWidget({ state }: { state: StoredState }) {
           marginBottom: 8,
         }}
       >
-        <FlexWidget style={{ flexDirection: "row", alignItems: "center" }}>
-          <TextWidget
-            text="Prayer Schedule"
-            style={{
-              fontSize: 12,
-              color: "#a1a1aa",
-              fontWeight: "700",
-              marginLeft: 8,
-            }}
-          />
-        </FlexWidget>
+        <TextWidget
+          text="Prayer Schedule"
+          style={{
+            fontSize: 12,
+            color: "#a1a1aa",
+            fontWeight: "700",
+          }}
+        />
         {state?.tz ? (
           <TextWidget
             text={state.tz.split("/")[1]?.replace("_", " ") || ""}
             style={{
               fontSize: 10,
-              color: "#a1a1aa",
+              color: "#71717a",
               fontWeight: "500",
             }}
           />
@@ -86,7 +84,7 @@ export function PrayerWidget({ state }: { state: StoredState }) {
       >
         {PRAYER_KEYS.map((k) => {
           const isNext = k === nextPrayerName;
-          const isCompleted = !!state?.completed?.[k];
+          const isCompleted = isSameDay && !!state?.completed?.[k];
 
           return (
             <FlexWidget
@@ -96,41 +94,52 @@ export function PrayerWidget({ state }: { state: StoredState }) {
                 justifyContent: "space-between",
                 alignItems: "center",
                 width: "match_parent",
-                backgroundColor: isNext ? "#3b82f6" : "#00000000",
+                backgroundColor: isNext ? "#27272a" : "#00000000",
                 paddingVertical: 6,
-                paddingHorizontal: 12,
-                borderRadius: 12,
+                paddingHorizontal: 10,
+                borderRadius: 10,
               }}
             >
-              <TextWidget
-                text={k}
-                style={{
-                  fontSize: 14,
-                  fontWeight: isNext ? "700" : "500",
-                  color: isNext ? "#ffffff" : isCompleted ? "#71717a" : "#a1a1aa",
-                }}
-              />
-              
               <FlexWidget style={{ flexDirection: "row", alignItems: "center" }}>
                 <TextWidget
-                  text={state?.timings?.[k] ?? "--:--"}
+                  text={isCompleted ? "●" : "○"}
                   style={{
-                    fontSize: 14,
-                    fontWeight: isNext ? "700" : "600",
-                    color: isNext ? "#ffffff" : isCompleted ? "#a1a1aa" : "#e4e4e7",
+                    fontSize: 12,
+                    color: isCompleted
+                      ? "#10b981"
+                      : isNext
+                        ? "#3b82f6"
+                        : "#52525b",
+                    marginRight: 8,
+                    fontWeight: "700",
                   }}
                 />
-                {isCompleted && (
-                  <TextWidget
-                    text=" ✓"
-                    style={{
-                      fontSize: 14,
-                      color: isNext ? "#ffffff" : "#3b82f6",
-                      fontWeight: "700",
-                    }}
-                  />
-                )}
+                <TextWidget
+                  text={k}
+                  style={{
+                    fontSize: 14,
+                    fontWeight: isNext ? "700" : "500",
+                    color: isCompleted
+                      ? "#71717a"
+                      : isNext
+                        ? "#fafafa"
+                        : "#d4d4d8",
+                  }}
+                />
               </FlexWidget>
+
+              <TextWidget
+                text={state?.timings?.[k] ?? "--:--"}
+                style={{
+                  fontSize: 14,
+                  fontWeight: isNext ? "700" : "600",
+                  color: isCompleted
+                    ? "#71717a"
+                    : isNext
+                      ? "#3b82f6"
+                      : "#e4e4e7",
+                }}
+              />
             </FlexWidget>
           );
         })}
@@ -147,12 +156,11 @@ export function PrayerWidget({ state }: { state: StoredState }) {
         }}
       >
         <TextWidget
-          text={`Roe - ${new Date().getFullYear()}`}
+          text={now.toFormat("ccc, d LLL")}
           style={{
-            fontSize: 9,
+            fontSize: 10,
             color: "#52525b",
             fontWeight: "600",
-            letterSpacing: 2,
           }}
         />
       </FlexWidget>

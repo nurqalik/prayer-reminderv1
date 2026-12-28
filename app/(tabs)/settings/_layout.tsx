@@ -1,42 +1,17 @@
-import { Stack } from 'expo-router';
-import { useColor } from '@/hooks/useColor';
-import { Platform, useColorScheme } from 'react-native';
-import { Text } from '@/components/ui/text';
-import { isLiquidGlassAvailable } from 'expo-glass-effect';
+import { Stack } from "expo-router";
+import { useColor } from "@/hooks/useColor";
 
 export default function SettingsLayout() {
-  const theme = useColorScheme();
-  const text = useColor('text');
-  const background = useColor('background');
+  const background = useColor("background");
 
   return (
     <Stack
       screenOptions={{
-        headerLargeTitle: true,
-        headerLargeTitleShadowVisible: false,
-        headerTintColor: text,
-        headerBlurEffect: isLiquidGlassAvailable()
-          ? undefined
-          : theme === 'dark'
-            ? 'systemMaterialDark'
-            : 'systemMaterialLight',
-        headerStyle: {
-          backgroundColor: isLiquidGlassAvailable()
-            ? 'transparent'
-            : background,
-        },
+        headerShown: false,
+        contentStyle: { backgroundColor: background },
       }}
     >
-      <Stack.Screen
-        name='index'
-        options={{
-          title: 'Settings',
-          headerTitle: () =>
-            Platform.OS === 'android' ? (
-              <Text variant='heading'>Settings</Text>
-            ) : undefined,
-        }}
-      />
+      <Stack.Screen name="index" />
     </Stack>
   );
 }

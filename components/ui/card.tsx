@@ -1,7 +1,6 @@
 import { Text } from '@/components/ui/text';
 import { View } from '@/components/ui/view';
 import { useColor } from '@/hooks/useColor';
-import { BORDER_RADIUS } from '@/theme/globals';
 import { TextStyle, ViewStyle } from 'react-native';
 
 interface CardProps {
@@ -11,7 +10,7 @@ interface CardProps {
 
 export function Card({ children, style }: CardProps) {
   const cardColor = useColor('card');
-  const foregroundColor = useColor('foreground');
+  const borderColor = useColor('border');
 
   return (
     <View
@@ -19,13 +18,10 @@ export function Card({ children, style }: CardProps) {
         {
           width: '100%',
           backgroundColor: cardColor,
-          borderRadius: BORDER_RADIUS,
+          borderRadius: 18,
+          borderWidth: 1,
+          borderColor: borderColor,
           padding: 18,
-          shadowColor: foregroundColor,
-          shadowOffset: { width: 0, height: 2 },
-          shadowOpacity: 0.05,
-          shadowRadius: 3,
-          elevation: 2,
         },
         style,
       ]}

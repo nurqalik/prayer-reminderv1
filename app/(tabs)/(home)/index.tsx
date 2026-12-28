@@ -5,28 +5,30 @@ import { ScrollView } from "@/components/ui/scroll-view";
 import { useColor } from "@/hooks/useColor";
 import {
   RefreshCw,
-  Trash2,
-  Bell,
   Sunrise,
   Sun,
   SunMedium,
   Sunset,
   Moon,
-  Clock,
   MapPin,
-  Calendar,
-  CheckCircle2,
-  Circle,
+  Check,
 } from "lucide-react-native";
 import { DateTime } from "luxon";
 import * as Notifications from "expo-notifications";
 import * as Location from "expo-location";
-import { useEffect, useState, useMemo, useCallback } from "react";
+import * as Haptics from "expo-haptics";
+import { useEffect, useState, useMemo, useCallback, useRef } from "react";
 import { Spinner } from "@/components/ui/spinner";
 import { useToast } from "@/components/ui/toast";
-import { TouchableOpacity, AppState } from "react-native";
+import {
+  TouchableOpacity,
+  AppState,
+  StyleSheet,
+  View as RNView,
+} from "react-native";
 import { Card, CardContent } from "@/components/ui/card";
-import { useLocalSearchParams, useRouter } from "expo-router";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { CALCULATION_METHODS } from "@/constants/methods";
 
 // Utilities
 import {
@@ -35,12 +37,12 @@ import {
   PRAYER_KEYS,
   loadState,
   saveState,
-  NOTIF_CHANNEL_ID,
+  updatePrayerWidgets,
 } from "@/utils/prayer-storage";
 import {
   refreshAndReschedule,
   localDateISO,
-  scheduleAllPrayers,
+  ensureScheduledPrayers,
   parseHHmm,
 } from "@/utils/prayer-api";
 import {
@@ -59,14 +61,11 @@ const PRAYER_ICONS: Record<PrayerName, any> = {
   Isha: Moon,
 };
 
-function getGreeting(name?: string | null) {
+function getGreeting() {
   const hour = DateTime.now().hour;
-  let greeting = "";
-  if (hour < 12) greeting = "Good Morning";
-  else if (hour < 17) greeting = "Good Afternoon";
-  else greeting = "Good Evening";
-
-  return name ? `${greeting} ${name}` : greeting;
+  if (hour < 12) return "Good Morning";
+  if (hour < 17) return "Good Afternoon";
+  return "Good Evening";
 }
 
 function getNextPrayer(timings: Record<PrayerName, string>): {
@@ -78,7 +77,6 @@ function getNextPrayer(timings: Record<PrayerName, string>): {
   const prayerTimes = PRAYER_KEYS.map((name) => {
     const { hour, minute } = parseHHmm(timings[name]);
     let time = now.set({ hour, minute, second: 0, millisecond: 0 });
-    // fajr time >= now time (ignoring seconds)
     if (time < nowNoSec) {
       time = time.plus({ days: 1 });
     }
@@ -91,12 +89,12 @@ function getNextPrayer(timings: Record<PrayerName, string>): {
 
 function getCountdown(target: DateTime): string {
   const diff = target.diffNow(["hours", "minutes", "seconds"]).toObject();
-  const h = Math.floor(diff.hours || 0);
-  const m = Math.floor(diff.minutes || 0);
-  const s = Math.floor(diff.seconds || 0);
+  const h = Math.max(0, Math.floor(diff.hours || 0));
+  const m = Math.max(0, Math.floor(diff.minutes || 0));
+  const s = Math.max(0, Math.floor(diff.seconds || 0));
 
-  if (h > 0) return `${h}h ${m}m ${s}s`;
-  if (m > 0) return `${m}m ${s}s`;
+  if (h > 0) return `${h}h ${String(m).padStart(2, "0")}m`;
+  if (m > 0) return `${m}m ${String(s).padStart(2, "0")}s`;
   return `${s}s`;
 }
 
@@ -105,102 +103,151 @@ const PrayerItem = ({
   time,
   isNext,
   isCompleted,
+  isLast,
   onToggle,
 }: {
   name: PrayerName;
   time: string;
   isNext: boolean;
   isCompleted: boolean;
+  isLast: boolean;
   onToggle: () => void;
 }) => {
   const IconComponent = PRAYER_ICONS[name];
   const primary = useColor("text");
   const muted = useColor("textMuted");
   const accent = useColor("blue");
-  const cardBg = useColor("card");
+  const green = useColor("green");
+  const secondary = useColor("secondary");
   const border = useColor("border");
 
   return (
     <TouchableOpacity
       onPress={onToggle}
-      activeOpacity={0.7}
-      style={{
-        flexDirection: "row",
-        alignItems: "center",
-        paddingVertical: 16,
-        borderBottomWidth: name === "Isha" ? 0 : 0.5,
-        borderBottomColor: border,
-        opacity: isNext ? 1 : isCompleted ? 0.4 : 0.6,
-      }}
+      activeOpacity={0.65}
+      style={[
+        styles.prayerRow,
+        !isLast && { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: border },
+        isNext && { backgroundColor: accent + "0E" },
+      ]}
     >
-      <View
-        style={{
-          width: 36,
-          height: 36,
-          borderRadius: 18,
-          backgroundColor: isNext ? accent + "15" : cardBg,
-          justifyContent: "center",
-          alignItems: "center",
-          marginRight: 16,
-        }}
+      <RNView
+        style={[
+          styles.prayerIconWrap,
+          {
+            backgroundColor: isNext ? accent + "1A" : secondary,
+          },
+        ]}
       >
-        <IconComponent size={18} color={isNext ? accent : primary} />
-      </View>
-      <View style={{ flex: 1 }}>
+        <IconComponent
+          size={17}
+          color={isCompleted ? muted : isNext ? accent : primary}
+        />
+      </RNView>
+
+      <RNView style={{ flex: 1, flexDirection: "row", alignItems: "center", gap: 8 }}>
         <Text
           style={{
             fontWeight: isNext ? "700" : "500",
-            fontSize: 17,
-            color: primary,
+            fontSize: 16,
+            color: isCompleted ? muted : primary,
             textDecorationLine: isCompleted ? "line-through" : "none",
           }}
         >
           {name}
         </Text>
-      </View>
+        {isNext && (
+          <RNView style={[styles.nextBadge, { backgroundColor: accent + "1C" }]}>
+            <Text style={{ fontSize: 10, fontWeight: "700", color: accent }}>
+              NEXT
+            </Text>
+          </RNView>
+        )}
+      </RNView>
 
       <Text
         style={{
-          fontWeight: isNext ? "700" : "400",
-          fontSize: 17,
-          color: isNext ? accent : primary,
-          marginRight: 12,
+          fontWeight: isNext ? "700" : "600",
+          fontSize: 15,
+          color: isCompleted ? muted : isNext ? accent : primary,
+          marginRight: 14,
+          fontVariant: ["tabular-nums"],
         }}
       >
         {time}
       </Text>
 
-      <Icon
-        name={isCompleted ? CheckCircle2 : Circle}
-        size={20}
-        color={isCompleted ? accent : muted}
-      />
+      <RNView
+        style={[
+          styles.radioCircle,
+          {
+            borderColor: isCompleted ? green : isNext ? accent : border,
+            backgroundColor: isCompleted ? green : "transparent",
+          },
+        ]}
+      >
+        {isCompleted && <Check size={13} color="#ffffff" strokeWidth={3} />}
+      </RNView>
     </TouchableOpacity>
   );
 };
 
 export default function HomeScreen() {
+  const insets = useSafeAreaInsets();
   const primary = useColor("text");
   const muted = useColor("textMuted");
   const accent = useColor("blue");
+  const green = useColor("green");
   const background = useColor("background");
+  const card = useColor("card");
+  const border = useColor("border");
+  const secondary = useColor("secondary");
 
   const [state, setState] = useState<StoredState | null>(null);
   const [loading, setLoading] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [now, setNow] = useState(DateTime.now());
-  const { userId, userName } = useAuth();
-
+  const { userName } = useAuth();
   const { toast } = useToast();
+
+  // Serialize state mutations and day-rollover refreshes to avoid race conditions
+  const toggleQueueRef = useRef<Promise<void>>(Promise.resolve());
+  const daySyncingRef = useRef<boolean>(false);
+
+  const syncForCurrentDay = useCallback(async (forcePull = false) => {
+    if (daySyncingRef.current) return;
+    daySyncingRef.current = true;
+    try {
+      const stored = await loadState();
+      const today = localDateISO();
+
+      if (!forcePull && stored && stored.dateISO === today) {
+        setState(stored);
+        await ensureScheduledPrayers(stored);
+      } else {
+        const updated = await refreshAndReschedule(
+          undefined,
+          stored?.school ?? 0,
+          undefined,
+          stored ? { lat: stored.lat, lng: stored.lng } : undefined,
+        );
+        setState(updated);
+      }
+    } finally {
+      daySyncingRef.current = false;
+    }
+  }, []);
 
   useEffect(() => {
     const timer = setInterval(() => setNow(DateTime.now()), 1000);
 
-    // Reload state when app returns to foreground to see changes from background actions
     const sub = AppState.addEventListener("change", async (next) => {
       if (next === "active") {
-        const stored = await loadState();
-        if (stored) setState(stored);
+        try {
+          await syncForCurrentDay(false);
+        } catch (e) {
+          console.warn("Foreground sync error:", e);
+        }
       }
     });
 
@@ -208,7 +255,7 @@ export default function HomeScreen() {
       clearInterval(timer);
       sub.remove();
     };
-  }, []);
+  }, [syncForCurrentDay]);
 
   useEffect(() => {
     (async () => {
@@ -225,38 +272,31 @@ export default function HomeScreen() {
 
         await ensureNotifChannel();
         await ensureBackgroundTaskRegistered();
-
-        const stored = await loadState();
-        const today = localDateISO();
-
-        if (stored && stored.dateISO === today) {
-          setState(stored);
-          const scheduled =
-            await Notifications.getAllScheduledNotificationsAsync();
-          if (scheduled.length === 0) {
-            await scheduleAllPrayers(stored);
-          }
-        } else {
-          const s = await refreshAndReschedule(
-            undefined,
-            stored?.school ?? 0,
-            undefined,
-            stored ? { lat: stored.lat, lng: stored.lng } : undefined,
-          );
-          setState(s);
-        }
+        await syncForCurrentDay(false);
       } catch (e: any) {
         setErr(e?.message ?? "Initialization failed");
       }
     })();
-  }, []);
+  }, [syncForCurrentDay]);
+
+  // Auto-pull newest prayer times when calendar date rolls over while app stays open
+  const todayISO = now.toFormat("yyyy-LL-dd");
+  useEffect(() => {
+    if (state && state.dateISO !== todayISO) {
+      syncForCurrentDay(true).catch((e) =>
+        console.warn("Midnight rollover refresh failed:", e),
+      );
+    }
+  }, [todayISO, state?.dateISO, syncForCurrentDay]);
 
   const manualRefresh = async () => {
     try {
       setLoading(true);
+      setErr(null);
+      const latest = await loadState();
       const s = await refreshAndReschedule(
         undefined,
-        state?.school ?? 0,
+        latest?.school ?? state?.school ?? 0,
         () => {
           toast({
             title: "Method Not Listed",
@@ -265,48 +305,48 @@ export default function HomeScreen() {
             variant: "warning",
           });
         },
-        state ? { lat: state.lat, lng: state.lng } : undefined,
+        latest
+          ? { lat: latest.lat, lng: latest.lng }
+          : state
+            ? { lat: state.lat, lng: state.lng }
+            : undefined,
       );
       setState(s);
-      setLoading(false);
       toast({
         title: "Refreshed",
         description: "Prayer times updated.",
         variant: "success",
       });
     } catch (e: any) {
-      setLoading(false);
       toast({
         title: "Error",
         description: e?.message ?? "Failed to refresh.",
         variant: "error",
       });
+    } finally {
+      setLoading(false);
     }
   };
 
-  const clearSchedules = async () => {
-    await Notifications.cancelAllScheduledNotificationsAsync();
-    toast({
-      title: "Cleared",
-      description: "All notifications cancelled.",
-      variant: "info",
-    });
-  };
+  const toggleCompletion = useCallback((prayer: PrayerName) => {
+    Haptics.selectionAsync().catch(() => {});
+    toggleQueueRef.current = toggleQueueRef.current
+      .then(async () => {
+        const latest = await loadState();
+        if (!latest) return;
 
-  const toggleCompletion = useCallback(async (prayer: PrayerName) => {
-    const latest = await loadState();
-    if (!latest) return;
-
-    const isDone = !!latest.completed?.[prayer];
-    const newState: StoredState = {
-      ...latest,
-      completed: {
-        ...(latest.completed || {}),
-        [prayer as string]: !isDone,
-      },
-    };
-    setState(newState);
-    await saveState(newState);
+        const isDone = !!latest.completed?.[prayer];
+        const newState: StoredState = {
+          ...latest,
+          completed: {
+            ...(latest.completed || {}),
+            [prayer]: !isDone,
+          },
+        };
+        setState(newState);
+        await saveState(newState);
+      })
+      .catch((e) => console.warn("Failed to toggle completion:", e));
   }, []);
 
   const nextPrayer = useMemo(() => {
@@ -314,239 +354,238 @@ export default function HomeScreen() {
     return getNextPrayer(state.timings);
   }, [state, now]);
 
+  // Refresh widget highlight when the next prayer changes without overwriting stored completions
   useEffect(() => {
-    if (state && nextPrayer) {
-      // Trigger a widget refresh whenever the next prayer changes
-      // This ensures the widget stays in sync with the app's calculation
-      saveState(state).catch(console.warn);
-    }
+    if (!nextPrayer?.name) return;
+    loadState()
+      .then((latest) => {
+        if (latest) return updatePrayerWidgets(latest);
+      })
+      .catch(console.warn);
   }, [nextPrayer?.name]);
+
+  const completedCount = useMemo(() => {
+    if (!state?.completed) return 0;
+    return PRAYER_KEYS.filter((k) => !!state.completed?.[k]).length;
+  }, [state?.completed]);
+
+  const methodLabel = useMemo(() => {
+    if (!state) return "";
+    const found = CALCULATION_METHODS.find((m) => m.id === state.method);
+    return found ? found.name : `Method ${state.method}`;
+  }, [state?.method]);
 
   return (
     <View style={{ flex: 1, backgroundColor: background }}>
       <ScrollView
         contentContainerStyle={{
-          padding: 24,
-          paddingTop: 100,
-          paddingBottom: 40,
+          paddingHorizontal: 20,
+          paddingTop: insets.top + 16,
+          paddingBottom: 32,
         }}
       >
         {/* Header Section */}
-        <View
-          style={{
-            flexDirection: "row",
-            justifyContent: "space-between",
-            alignItems: "center",
-            marginBottom: 32,
-          }}
-        >
-          <View style={{ flex: 1, paddingRight: 16 }}>
-            {userName ? (
-              <>
-                <Text
-                  style={{
-                    fontSize: 16,
-                    color: muted,
-                    marginBottom: 2,
-                    fontWeight: "500",
-                  }}
-                >
-                  {getGreeting()},
-                </Text>
-                <Text
-                  variant="title"
-                  numberOfLines={1}
-                  ellipsizeMode="tail"
-                  style={{ fontSize: 28, fontWeight: "800", color: primary }}
-                >
-                  {userName}
-                </Text>
-              </>
-            ) : (
-              <Text
-                variant="title"
-                style={{ fontSize: 28, fontWeight: "800", color: primary }}
-              >
-                {getGreeting()}
-              </Text>
-            )}
-            <View
+        <RNView style={styles.header}>
+          <RNView style={{ flex: 1, paddingRight: 16 }}>
+            <Text style={{ fontSize: 13, color: muted, fontWeight: "500" }}>
+              {now.toFormat("EEEE, d MMMM")}
+            </Text>
+            <Text
+              numberOfLines={1}
+              ellipsizeMode="tail"
               style={{
-                flexDirection: "row",
-                alignItems: "center",
-                marginTop: 6,
+                fontSize: 26,
+                fontWeight: "700",
+                color: primary,
+                letterSpacing: -0.5,
+                marginTop: 2,
               }}
             >
-              <Calendar size={14} color={muted} style={{ marginRight: 6 }} />
-              <Text variant="caption" style={{ fontSize: 14, color: muted, fontWeight: "500" }}>
-                {now.toFormat("EEEE, d MMMM")}
-              </Text>
-            </View>
-          </View>
-          <View style={{ flexDirection: "row", gap: 12 }}>
-            <Icon
-              name={RefreshCw}
-              size={20}
-              color={muted}
-              onPress={manualRefresh}
-              disabled={loading}
-            />
-            <Icon
-              name={Trash2}
-              size={20}
-              color={muted}
-              onPress={clearSchedules}
-            />
-          </View>
-        </View>
+              {userName ? `${getGreeting()}, ${userName}` : getGreeting()}
+            </Text>
+          </RNView>
+
+          <TouchableOpacity
+            onPress={manualRefresh}
+            disabled={loading}
+            activeOpacity={0.7}
+            style={[
+              styles.refreshButton,
+              { backgroundColor: card, borderColor: border },
+            ]}
+          >
+            {loading ? (
+              <Spinner size="sm" />
+            ) : (
+              <RefreshCw size={18} color={muted} />
+            )}
+          </TouchableOpacity>
+        </RNView>
 
         {err && (
-          <Card style={{ backgroundColor: "#fee2e2", marginBottom: 20 }}>
+          <Card
+            style={{
+              backgroundColor: "#ef444415",
+              borderColor: "#ef444440",
+              marginBottom: 20,
+            }}
+          >
             <CardContent>
-              <Text style={{ color: "#ef4444" }}>{err}</Text>
+              <Text style={{ color: "#ef4444", fontSize: 14 }}>{err}</Text>
             </CardContent>
           </Card>
         )}
 
-        {loading ? (
+        {loading && !state ? (
           <Card style={{ padding: 40, alignItems: "center" }}>
             <CardContent>
               <Spinner showLabel label="Updating times..." />
             </CardContent>
           </Card>
         ) : state && nextPrayer ? (
-          <View style={{ gap: 24 }}>
-            {/* Next Prayer Card */}
-            <Card style={{ backgroundColor: accent, borderBottomWidth: 0 }}>
-              <CardContent style={{ padding: 24 }}>
-                <View
-                  style={{
-                    flexDirection: "row",
-                    justifyContent: "space-between",
-                    alignItems: "flex-start",
-                  }}
-                >
-                  <View>
+          <RNView style={{ gap: 20 }}>
+            {/* Next Prayer Card (Sleek Zinc Hero) */}
+            <Card style={{ padding: 20 }}>
+              <CardContent>
+                <RNView style={styles.heroTopRow}>
+                  <RNView style={styles.heroLabelRow}>
+                    <RNView
+                      style={[styles.liveDot, { backgroundColor: accent }]}
+                    />
                     <Text
                       style={{
-                        color: "rgba(255,255,255,0.8)",
-                        fontWeight: "600",
-                        fontSize: 14,
-                        marginBottom: 4,
+                        color: muted,
+                        fontWeight: "700",
+                        fontSize: 11,
+                        letterSpacing: 1,
                       }}
                     >
-                      NEXT PRAYER
+                      UPCOMING PRAYER
                     </Text>
+                  </RNView>
+
+                  <RNView
+                    style={[
+                      styles.progressChip,
+                      { backgroundColor: secondary },
+                    ]}
+                  >
                     <Text
-                      style={{ color: "#fff", fontSize: 32, fontWeight: "800" }}
+                      style={{
+                        fontSize: 12,
+                        fontWeight: "600",
+                        color: completedCount === 5 ? green : muted,
+                        fontVariant: ["tabular-nums"],
+                      }}
+                    >
+                      {completedCount}/5 done
+                    </Text>
+                  </RNView>
+                </RNView>
+
+                <RNView style={styles.heroMainRow}>
+                  <RNView>
+                    <Text
+                      style={{
+                        color: primary,
+                        fontSize: 34,
+                        fontWeight: "800",
+                        letterSpacing: -0.8,
+                      }}
                     >
                       {nextPrayer.name}
                     </Text>
-                  </View>
-                  <View
-                    style={{
-                      backgroundColor: "rgba(255,255,255,0.2)",
-                      padding: 8,
-                      borderRadius: 12,
-                    }}
-                  >
-                    <Clock size={24} color="#fff" />
-                  </View>
-                </View>
+                    <Text
+                      style={{
+                        color: muted,
+                        fontSize: 14,
+                        fontWeight: "500",
+                        marginTop: 2,
+                      }}
+                    >
+                      Starts at{" "}
+                      <Text
+                        style={{
+                          color: primary,
+                          fontWeight: "700",
+                          fontVariant: ["tabular-nums"],
+                        }}
+                      >
+                        {state.timings[nextPrayer.name]}
+                      </Text>
+                    </Text>
+                  </RNView>
 
-                <View
-                  style={{
-                    marginTop: 24,
-                    flexDirection: "row",
-                    alignItems: "flex-end",
-                    justifyContent: "space-between",
-                  }}
-                >
-                  <View>
+                  <RNView style={{ alignItems: "flex-end" }}>
                     <Text
-                      style={{ color: "rgba(255,255,255,0.8)", fontSize: 14 }}
+                      style={{
+                        color: muted,
+                        fontSize: 12,
+                        fontWeight: "500",
+                        marginBottom: 2,
+                      }}
                     >
-                      Scheduled at
+                      In
                     </Text>
                     <Text
-                      style={{ color: "#fff", fontSize: 18, fontWeight: "700" }}
-                    >
-                      {state.timings[nextPrayer.name]}
-                    </Text>
-                  </View>
-                  <View style={{ alignItems: "flex-end" }}>
-                    <Text
-                      style={{ color: "rgba(255,255,255,0.8)", fontSize: 14 }}
-                    >
-                      Coming up in
-                    </Text>
-                    <Text
-                      style={{ color: "#fff", fontSize: 18, fontWeight: "700" }}
+                      style={{
+                        color: accent,
+                        fontSize: 22,
+                        fontWeight: "700",
+                        fontVariant: ["tabular-nums"],
+                      }}
                     >
                       {getCountdown(nextPrayer.time)}
                     </Text>
-                  </View>
-                </View>
+                  </RNView>
+                </RNView>
               </CardContent>
             </Card>
 
-            {/* Prayer List */}
-            <View>
+            {/* Prayer Schedule */}
+            <RNView>
               <Text
-                variant="subtitle"
-                style={{ marginBottom: 16, fontWeight: "700" }}
-              >
-                Today's Schedule
-              </Text>
-              <Card>
-                <CardContent
-                  style={{ paddingHorizontal: 16, paddingVertical: 8 }}
-                >
-                  {PRAYER_KEYS.map((k) => (
-                    <PrayerItem
-                      key={k}
-                      name={k}
-                      time={state.timings[k]}
-                      isNext={nextPrayer.name === k}
-                      isCompleted={!!state.completed?.[k]}
-                      onToggle={() => toggleCompletion(k)}
-                    />
-                  ))}
-                </CardContent>
-              </Card>
-            </View>
-
-            {/* Location Info */}
-            <View
-              style={{
-                flexDirection: "row",
-                alignItems: "center",
-                justifyContent: "center",
-                gap: 16,
-                opacity: 0.5,
-              }}
-            >
-              <View style={{ flexDirection: "row", alignItems: "center" }}>
-                <MapPin size={12} color={muted} style={{ marginRight: 4 }} />
-                <Text variant="caption" style={{ fontSize: 12 }}>
-                  {state.tz.split("/")[1].replace("_", " ")}
-                </Text>
-              </View>
-              <View
                 style={{
-                  width: 4,
-                  height: 4,
-                  borderRadius: 2,
-                  backgroundColor: muted,
+                  fontSize: 12,
+                  fontWeight: "700",
+                  letterSpacing: 0.8,
+                  color: muted,
+                  marginBottom: 10,
+                  marginLeft: 4,
                 }}
-              />
-              <Text variant="caption" style={{ fontSize: 12 }}>
-                Method {state.method}
+              >
+                TODAY'S SCHEDULE
               </Text>
-            </View>
-          </View>
+              <Card style={{ padding: 0, overflow: "hidden" }}>
+                {PRAYER_KEYS.map((k, idx) => (
+                  <PrayerItem
+                    key={k}
+                    name={k}
+                    time={state.timings[k]}
+                    isNext={nextPrayer.name === k}
+                    isCompleted={!!state.completed?.[k]}
+                    isLast={idx === PRAYER_KEYS.length - 1}
+                    onToggle={() => toggleCompletion(k)}
+                  />
+                ))}
+              </Card>
+            </RNView>
+
+            {/* Location & Method Footer */}
+            <RNView style={styles.metaFooter}>
+              <MapPin size={12} color={muted} />
+              <Text
+                variant="caption"
+                style={{ fontSize: 12, color: muted }}
+                numberOfLines={1}
+              >
+                {state.tz.split("/")[1]?.replace("_", " ") || state.tz} ·{" "}
+                {methodLabel}
+              </Text>
+            </RNView>
+          </RNView>
         ) : (
-          <View
+          <RNView
             style={{
               flex: 1,
               alignItems: "center",
@@ -555,12 +594,90 @@ export default function HomeScreen() {
             }}
           >
             <Spinner />
-            <Text style={{ marginTop: 16, color: muted }}>
-              Initializing prayer times...
+            <Text style={{ marginTop: 16, color: muted, fontSize: 14 }}>
+              Loading prayer times...
             </Text>
-          </View>
+          </RNView>
         )}
       </ScrollView>
     </View>
   );
 }
+
+const styles = StyleSheet.create({
+  header: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    marginBottom: 24,
+  },
+  refreshButton: {
+    width: 40,
+    height: 40,
+    borderRadius: 12,
+    borderWidth: 1,
+    justifyContent: "center",
+    alignItems: "center",
+  },
+  heroTopRow: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    marginBottom: 16,
+  },
+  heroLabelRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+  },
+  liveDot: {
+    width: 7,
+    height: 7,
+    borderRadius: 4,
+  },
+  progressChip: {
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 999,
+  },
+  heroMainRow: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "flex-end",
+  },
+  prayerRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    paddingVertical: 15,
+    paddingHorizontal: 16,
+  },
+  prayerIconWrap: {
+    width: 34,
+    height: 34,
+    borderRadius: 10,
+    justifyContent: "center",
+    alignItems: "center",
+    marginRight: 14,
+  },
+  nextBadge: {
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 6,
+  },
+  radioCircle: {
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    borderWidth: 1.5,
+    justifyContent: "center",
+    alignItems: "center",
+  },
+  metaFooter: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 6,
+    paddingTop: 4,
+    opacity: 0.75,
+  },
+});
