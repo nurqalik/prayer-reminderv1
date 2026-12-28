@@ -1,0 +1,10 @@
+{
+  "name": "prayer-alarm",
+  "version": "1.0.0",
+  "description": "Local Expo module for native Android lockscreen prayer alarms",
+  "main": "index.ts",
+  "peerDependencies": {
+    "expo": "*",
+    "expo-modules-core": "*"
+  }
+}

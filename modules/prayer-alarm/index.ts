@@ -37,13 +37,13 @@ interface PrayerAlarmNativeModule {
   openFullScreenIntentSettings(): Promise<void>;
 }
 
-const NativePrayerAlarm =
-  Platform.OS === "android"
-    ? requireOptionalNativeModule<PrayerAlarmNativeModule>("PrayerAlarm")
-    : null;
+function getNativePrayerAlarm(): PrayerAlarmNativeModule | null {
+  if (Platform.OS !== "android") return null;
+  return requireOptionalNativeModule<PrayerAlarmNativeModule>("PrayerAlarm");
+}
 
 export function isPrayerAlarmAvailable(): boolean {
-  return Platform.OS === "android" && NativePrayerAlarm !== null;
+  return getNativePrayerAlarm() !== null;
 }
 
 export async function scheduleNativeAlarm(
@@ -53,84 +53,98 @@ export async function scheduleNativeAlarm(
   minute: number,
   repeatsDaily = true,
 ): Promise<void> {
-  if (!NativePrayerAlarm) return;
-  await NativePrayerAlarm.scheduleAlarm(id, title, hour, minute, repeatsDaily);
+  const mod = getNativePrayerAlarm();
+  if (!mod) return;
+  await mod.scheduleAlarm(id, title, hour, minute, repeatsDaily);
 }
 
 export async function cancelNativeAlarm(id: string): Promise<void> {
-  if (!NativePrayerAlarm) return;
-  await NativePrayerAlarm.cancelAlarm(id);
+  const mod = getNativePrayerAlarm();
+  if (!mod) return;
+  await mod.cancelAlarm(id);
 }
 
 export async function cancelAllNativeAlarms(): Promise<void> {
-  if (!NativePrayerAlarm) return;
-  await NativePrayerAlarm.cancelAllAlarms();
+  const mod = getNativePrayerAlarm();
+  if (!mod) return;
+  await mod.cancelAllAlarms();
 }
 
 export async function triggerTestNativeAlarm(title: string): Promise<void> {
-  if (!NativePrayerAlarm) {
+  const mod = getNativePrayerAlarm();
+  if (!mod) {
     throw new Error("Native alarm module requires an Android dev/release build.");
   }
-  await NativePrayerAlarm.triggerTestAlarm(title);
+  await mod.triggerTestAlarm(title);
 }
 
 export async function pickSystemRingtone(): Promise<PickRingtoneResult> {
-  if (!NativePrayerAlarm) {
+  const mod = getNativePrayerAlarm();
+  if (!mod) {
     throw new Error("Ringtone picker requires an Android dev/release build.");
   }
-  return NativePrayerAlarm.pickSystemRingtone();
+  return mod.pickSystemRingtone();
 }
 
 export async function setCustomAudioFile(
   uri: string,
   name: string,
 ): Promise<AlarmSoundInfo> {
-  if (!NativePrayerAlarm) {
+  const mod = getNativePrayerAlarm();
+  if (!mod) {
     throw new Error("Custom alarm audio requires an Android dev/release build.");
   }
-  return NativePrayerAlarm.setCustomAudioFile(uri, name);
+  return mod.setCustomAudioFile(uri, name);
 }
 
 export async function resetAlarmSound(): Promise<AlarmSoundInfo> {
-  if (!NativePrayerAlarm) {
+  const mod = getNativePrayerAlarm();
+  if (!mod) {
     return { type: "default", uri: "", name: "Default System Alarm" };
   }
-  return NativePrayerAlarm.resetAlarmSound();
+  return mod.resetAlarmSound();
 }
 
 export async function getAlarmSound(): Promise<AlarmSoundInfo> {
-  if (!NativePrayerAlarm) {
+  const mod = getNativePrayerAlarm();
+  if (!mod) {
     return { type: "default", uri: "", name: "Default System Alarm" };
   }
-  return NativePrayerAlarm.getAlarmSound();
+  return mod.getAlarmSound();
 }
 
 export async function previewAlarmSound(): Promise<void> {
-  if (!NativePrayerAlarm) return;
-  await NativePrayerAlarm.previewAlarmSound();
+  const mod = getNativePrayerAlarm();
+  if (!mod) return;
+  await mod.previewAlarmSound();
 }
 
 export async function stopPreviewAlarmSound(): Promise<void> {
-  if (!NativePrayerAlarm) return;
-  await NativePrayerAlarm.stopPreviewAlarmSound();
+  const mod = getNativePrayerAlarm();
+  if (!mod) return;
+  await mod.stopPreviewAlarmSound();
 }
 
 export async function canScheduleExactAlarms(): Promise<boolean> {
-  if (!NativePrayerAlarm) return true;
-  return NativePrayerAlarm.canScheduleExactAlarms();
+  const mod = getNativePrayerAlarm();
+  if (!mod) return true;
+  return mod.canScheduleExactAlarms();
 }
 
 export async function openExactAlarmSettings(): Promise<void> {
-  if (!NativePrayerAlarm) return;
-  await NativePrayerAlarm.openExactAlarmSettings();
+  const mod = getNativePrayerAlarm();
+  if (!mod) return;
+  await mod.openExactAlarmSettings();
 }
 
 export async function canUseFullScreenIntent(): Promise<boolean> {
-  if (!NativePrayerAlarm) return true;
-  return NativePrayerAlarm.canUseFullScreenIntent();
+  const mod = getNativePrayerAlarm();
+  if (!mod) return true;
+  return mod.canUseFullScreenIntent();
 }
 
 export async function openFullScreenIntentSettings(): Promise<void> {
-  if (!NativePrayerAlarm) return;
-  await NativePrayerAlarm.openFullScreenIntentSettings();
+  const mod = getNativePrayerAlarm();
+  if (!mod) return;
+  await mod.openFullScreenIntentSettings();
 }
